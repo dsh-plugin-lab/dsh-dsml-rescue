@@ -220,7 +220,14 @@ describe('类型检查开关', () => {
 describe('锁文件', () => {
   it('pnpm-lock.yaml 里除了官方 registry 没有别的地址', () => {
     const lock = read('pnpm-lock.yaml')
-    const foreign = [...new Set(lock.match(/https?:\/\/[^\s"',)]+/g) ?? [])].filter(
+    // pnpm v11+ copies `deprecated` text from the registry into the lockfile.
+    // That text can contain URLs (e.g. a migration notice pointing at a project page)
+    // that are not download addresses — they must not trigger this guard.
+    const withoutDeprecated = lock
+      .split('\n')
+      .filter((line) => !/^\s*deprecated:/.test(line))
+      .join('\n')
+    const foreign = [...new Set(withoutDeprecated.match(/https?:\/\/[^\s"',)]+/g) ?? [])].filter(
       (url) => !/^https?:\/\/registry\.npmjs\.org\//.test(url),
     )
     expect(foreign, `锁文件里出现了非官方源的地址：\n${foreign.join('\n')}`).toEqual([])
