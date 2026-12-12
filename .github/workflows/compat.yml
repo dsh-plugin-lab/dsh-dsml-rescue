@@ -11,9 +11,9 @@
 #   does not run are different problems with different fixes.
 #
 # Which line is mandatory: `next` is the commitment line — the RC line, where the host actually runs
-# and where engines.dsh and every peer floor sit. It goes red when it is red. The other two declared
-# families are recorded but not blocking: they are part of the promise and must be visible, but three
-# blocking legs would open three red jobs for one upstream move and dilute "red means broken".
+# and where engines.dsh and every peer floor sit. It goes red when it is red. The other declared
+# family is recorded but not blocking: it is part of the promise and must be visible, but two
+# blocking legs would open two red jobs for one upstream move and dilute "red means broken".
 # Every family the declaration promises is exercised here; none is promised and left unverified.
 #
 # "Recorded" is not "unnoticed": any failure opens or updates one tracking issue with a fixed title
@@ -74,11 +74,21 @@ jobs:
           # `latest` points at when that satisfies the range, so a mixed tree gets installed and
           # `verify` reports a false green that comes from the narrowing, not from the host.
           #
-          # 2026-11-13: the declaration narrows to this family alone, so the two prefix legs below
-          # are gone with it. Adding a family back means adding a leg here in the same change.
+          # The narrowing names the family this leg is about, which is why it moved to 0.3.0 with
+          # the floor: `--only` picks a family out of the declaration, and under a union the family
+          # the floor sits in is no longer the one `next` points at.
+          #
+          # 2026-12-13: the declaration is a two-family union again (`^0.2.2-rc.3 || ^0.3.0-rc.1`),
+          # so the older family has its leg back below — recorded, not blocking. Adding a family
+          # back means adding a leg here in the same change.
           - line: next
-            only: '--only 0.2.2'
+            only: '--only 0.3.0'
             blocking: true
+          # The older family, kept for the users already on npm `latest` (0.2.2-rc.5). It has no
+          # dist-tag of its own, so it is addressed by version prefix.
+          - line: 0.2.2-rc
+            only: '--only 0.2.2'
+            blocking: false
     name: swap (${{ matrix.line }})
     steps:
       - uses: actions/checkout@v7

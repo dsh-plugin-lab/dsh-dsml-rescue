@@ -48,9 +48,19 @@ export const TRACKED_LINE = 'next'
  * `package.json` 的 `engines.dsh`、本文件的 `TRACKED_LINES`、`.github/workflows/compat.yml`
  * 的矩阵。收窄之后 `next` 是唯一一族，再给它另起一条前缀定位就是同一个族的两个副本。
  *
+ * **2026-12-13 回到两族**：宿主抬到 `0.3.0-rc.1`，声明面成了并集
+ * `^0.2.2-rc.3 || ^0.3.0-rc.1` —— 老族留给 npm `latest` 上那批用户，新族是宿主现在跑的线。
+ * 承诺了两族就判两族：只判 `next` 等于「声明了 0.2.2 却没验」，那正是 2026-10-19 修掉的
+ * 「假绿」同类问题。老族没有 dist-tag 指着它（`latest` 停在 0.2.2-rc.5 只说明它更旧，
+ * 并不让它成为那一族的指针），所以老族用**版本前缀**定位，取该前缀下最高的已发布版本。
+ * 改族仍然要同批改那三处。
+ *
  * @type {{ line: string, kind: 'tag' | 'prefix' }[]}
  */
-export const TRACKED_LINES = [{ line: 'next', kind: 'tag' }]
+export const TRACKED_LINES = [
+  { line: 'next', kind: 'tag' },
+  { line: '0.2.2-rc', kind: 'prefix' },
+]
 
 /** 声明面里的宿主本体：`engines.dsh` 描述的就是它。 */
 const HOST_PACKAGE = '@deepseek-ai/dsh'

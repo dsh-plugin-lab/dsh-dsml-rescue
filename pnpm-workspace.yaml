@@ -10,16 +10,27 @@ packages:
 # 逐条列出被拒的那批宿主包，而不是把整道门禁关掉：门禁对**其余每个包**继续生效，这正是它该管的地方。
 # 代价是每次抬宿主线都要往这里补一轮 —— 但那条清单是装依赖时 pnpm 自己报出来的，照抄即可。
 # 姊妹仓 dsh-workbuddy-bridge 选了另一种写法（`minimumReleaseAge: 0`）并记了理由，两种都成立。
+#
+# 2026-12-13：清单跟着实装的那条线走。宿主抬到 0.3.0-rc.1（发布于 2026-12-12T11:59Z）后，下面这批
+# 全落在 1440 分钟的窗口内，报错原文是 `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`。旧线 0.2.2-rc.3 的
+# 12 条随之下架：那是 2026-11-13 时被拒的一批，如今早已超过窗口，不再需要放行。
+#
+# 这一节是 **CI 的必需输入**，不是本机便利：CI 跑 `pnpm install --frozen-lockfile`，它同样逐条校验
+# lockfile 里的发布时间，缺一条就在这里红 —— 「lockfile 钉住了版本，所以不用放行」是错的。
 minimumReleaseAgeExclude:
-  - '@deepseek-ai/dsh-agent@0.2.2-rc.3'
-  - '@deepseek-ai/dsh-brand@0.2.2-rc.3'
-  - '@deepseek-ai/dsh-error@0.2.2-rc.3'
-  - '@deepseek-ai/dsh-llm@0.2.2-rc.3'
-  - '@deepseek-ai/dsh-scope@0.2.2-rc.3'
-  - '@deepseek-ai/dsh-session-projection@0.2.2-rc.3'
-  - '@deepseek-ai/dsh-session@0.2.2-rc.3'
-  - '@deepseek-ai/dsh-system-prompt@0.2.2-rc.3'
-  - '@deepseek-ai/dsh-timeout@0.2.2-rc.3'
-  - '@deepseek-ai/dsh-typert-protocol@0.2.2-rc.3'
-  - '@deepseek-ai/dsh-util-crypto@0.2.2-rc.3'
-  - '@deepseek-ai/dsh-util-values@0.2.2-rc.3'
+  - '@deepseek-ai/cordis@4.2.0'
+  - '@deepseek-ai/cosmokit@1.10.0'
+  - '@deepseek-ai/dsh-agent@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-brand@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-error@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-llm@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-scope@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-session-data@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-session-projection@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-session@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-system-prompt@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-timeout@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-typert-protocol@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-util-crypto@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-util-values@0.3.0-rc.1'
+  - '@deepseek-ai/schemastery@3.20.0'

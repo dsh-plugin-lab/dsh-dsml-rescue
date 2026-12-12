@@ -140,8 +140,14 @@ describe('依赖分层', () => {
  * （`AgentRegistry.roots()`），而声明面仍承诺三条更早的族 —— 那是「承诺了却跑不了」，
  * 比缩窄更诚实的是缩窄。同一批把 `engines.dsh`、`compat.yml` 矩阵与
  * `TRACKED_LINES` 一起改；增删一族要同批改这三处。
+ *
+ * **2026-12-13 回到两族并集**：宿主抬到 `0.3.0-rc.1`，而本仓上一个发布仍在 npm 的 `latest`
+ * （0.2.2-rc.5）上跑着老宿主 —— 只写 `^0.3.0-rc.1` 会让那批用户装不上新版本。用户拍板保留老族，
+ * 于是声明面是 `^0.2.2-rc.3 || ^0.3.0-rc.1`。理由没变：收窄是因为「承诺了却跑不了」，
+ * 而这一次两族**各自都跑得起来**（源码一行未动，逐符号核过 0.3.0-rc.1），所以两族是诚实的。
+ * 增删一族仍然要同批改三处：`engines.dsh`、`compat.yml` 矩阵、`TRACKED_LINES`。
  */
-const PROMISED_FAMILIES = ['0.2.2'] as const
+const PROMISED_FAMILIES = ['0.2.2', '0.3.0'] as const
 
 describe('声明面自洽', () => {
   const engine = pkg.engines?.['dsh'] ?? ''
