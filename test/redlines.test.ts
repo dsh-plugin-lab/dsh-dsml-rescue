@@ -13,6 +13,7 @@
 
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import semver from 'semver'
 import { describe, expect, it } from 'vitest'
 
 import { CONTINUE_PROMPT, createRescueMessage } from '../src/messages.ts'
@@ -90,17 +91,14 @@ describe('依赖分层', () => {
     for (const name of hosted) expect(devs[name], name).toBe(peers[name])
   })
 
-  it('非 dsh- 的 @deepseek-ai/* peer 是并集，dev 逐字等于并集最后那一族', () => {
-    // 有意例外：peer 是跨宿主线的兼容承诺（并集）；dev 是本仓验证的那条线（最新族）。
-    // pnpm 对并集总选稳定版，写并集就装不到 0.4 所需的 alpha 线。
-    // 所以 @deepseek-ai/dsh-* 仍 peer == dev 逐字相同，cordis / schemastery 只要求 dev 钉到并集的最后一族。
+  it('非 dsh- 的 @deepseek-ai/* peer 是并集，dev 被并集里的某一族满足', () => {
+    // 有意例外：peer 是跨宿主线的兼容承诺（并集）；dev 是本仓验证的那条线（当前宿主那一族）。
+    // pnpm 对并集总选稳定版，写并集就装不到 0.4 所需的 alpha 线；而伴随包（cordis /
+    // schemastery）的 dev 线由 compat-swap 按目标线宿主的 dependencies 钉住 —— 它可以是
+    // 并集里的任一族（0.3 线 `~4.2.1`、0.4 线 `~4.2.2-alpha.3`），所以这里不再要求字面相等，
+    // 只要求 dev 区间本身落在 peer 并集之内。@deepseek-ai/dsh-* 仍逐字相同（上一条）。
     const peers = pkg.peerDependencies ?? {}
     const devs = pkg.devDependencies ?? {}
-    const lastFamily = (range: string): string | undefined =>
-      range
-        .split('||')
-        .map((branch) => branch.trim())
-        .at(-1)
     const support = Object.keys(peers).filter(
       (name) => name.startsWith('@deepseek-ai/') && !name.startsWith('@deepseek-ai/dsh-'),
     )
@@ -108,12 +106,16 @@ describe('依赖分层', () => {
     for (const name of support) {
       const peer = peers[name] ?? ''
       expect(peer, `${name} 的 peer 必须是并集`).toContain('||')
-      expect(devs[name], name).toBe(lastFamily(peer))
+      const dev = devs[name] ?? ''
+      expect(semver.validRange(dev), `${name} 的 dev 是合法区间`).not.toBeNull()
+      expect(semver.subset(dev, peer), `${name} 的 dev（${dev}）不在 peer（${peer}）之内`).toBe(
+        true,
+      )
     }
-    // Negative control: dev 写并集（pnpm 会解析到稳定版）或停在旧族，都不是这条规则认的形状。
-    expect(lastFamily('^4.1.0 || ~4.2.2-alpha.3')).toBe('~4.2.2-alpha.3')
-    expect(lastFamily('^4.1.0 || ~4.2.2-alpha.3')).not.toBe('^4.1.0')
-    expect(lastFamily('^4.1.0 || ~4.2.2-alpha.3')).not.toContain('||')
+    // Negative control: 并集里的两族都算数，并集之外（例如越界的 5.x）不接受。
+    expect(semver.subset('~4.2.2-alpha.3', '^4.1.0 || ~4.2.2-alpha.3')).toBe(true)
+    expect(semver.subset('~4.2.1', '^4.1.0 || ~4.2.2-alpha.3')).toBe(true)
+    expect(semver.subset('~5.0.0', '^4.1.0 || ~4.2.2-alpha.3')).toBe(false)
   })
 
   it('模块依赖单向：index → runtime → machine → {detect, policy} → protocol', () => {

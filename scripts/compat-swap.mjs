@@ -9,6 +9,9 @@
  *   node scripts/compat-swap.mjs verify --line next                     # 断言 node_modules 里真的装在目标版本上
  *
  * 换版**保形**：只换版本号，运算符（`^` / `>=` / `~` …）原样保留 —— 见 swapRange。
+ * 伴随包（`@deepseek-ai/*` 里不带 `dsh-` 前缀的 cordis、schemastery 等）不走按线查询：
+ * swap 按目标线宿主 `@deepseek-ai/dsh@<hostVersion>` 自己的 `dependencies` 改写它们在
+ * devDependencies 里的区间；peerDependencies 保留并集不动。
  *
  * 为什么要有 `verify`：安装会**假绿** —— 它可能失败，而 node_modules 停在旧版本上，
  * 于是测试跑在旧依赖上、给出与事实相反的信号。换版后必须回头看实际装到了什么。
@@ -26,8 +29,9 @@ import { join } from 'node:path'
 
 /**
  * 只换这一撮。
- * `@deepseek-ai/cordis` 与 `@deepseek-ai/schemastery` 不带 `dsh-` 前缀，天然落在替换面之外：
- * 巡检不换它们（本仓 dev 已单独钉到最新族，peer 是跨宿主线并集）。
+ * `@deepseek-ai/cordis`、`@deepseek-ai/schemastery` 等伴随包（不带 `dsh-` 前缀）不走按线查询；
+ * 它们的 dev 钉法由宿主 `@deepseek-ai/dsh@<hostVersion>` 的 `dependencies` 决定（见 companionDevPlan），
+ * peer 始终保留并集不动。`@earendil-works/pi-ai` 之类的非 `@deepseek-ai/*` 包不在这一撮里。
  */
 const PREFIX = '@deepseek-ai/dsh-'
 
@@ -158,6 +162,7 @@ const USAGE = `用法：
 
 const tagsCache = new Map()
 const versionsCache = new Map()
+const manifestsCache = new Map()
 
 /** 从 npm registry 读一个包的 dist-tags。用 HTTP 而不是 `npm view`：不依赖 shell，也更快。 */
 async function distTags(name) {
@@ -183,6 +188,67 @@ async function publishedVersions(name) {
   const versions = Object.keys(body.versions ?? {})
   versionsCache.set(name, versions)
   return versions
+}
+
+/**
+ * 读 registry 上某个包的某个版本清单。只用 install-v1 简版，`dependencies` 在简版里就有。
+ * @param name - 包名。
+ * @param version - 精确版本。
+ * @returns 该版本的清单对象。
+ */
+async function packageManifest(name, version) {
+  const key = `${name}@${version}`
+  if (manifestsCache.has(key)) return manifestsCache.get(key)
+  const response = await fetch(
+    `https://registry.npmjs.org/${encodeURIComponent(name)}/${encodeURIComponent(version)}`,
+    { headers: { accept: 'application/vnd.npm.install-v1+json' } },
+  )
+  if (!response.ok) throw new Error(`registry 查 ${key} 回了 ${response.status}`)
+  const body = await response.json()
+  manifestsCache.set(key, body)
+  return body
+}
+
+/**
+ * 伴随包：`@deepseek-ai/*` 里不带 `dsh-` 前缀、也不是宿主本体的那些（cordis、schemastery、
+ * cordis-plugin-loader…）。它们是宿主提供的 support 包，版本跟着宿主走，不是独立兼容面。
+ * 只看 devDependencies —— peerDependencies 是跨线并集，swap 不动。
+ * @param manifest - package.json 对象。
+ * @returns 排序后的伴随包名。
+ */
+function companionDevNames(manifest) {
+  return Object.keys(manifest.devDependencies ?? {})
+    .filter(
+      (name) =>
+        name.startsWith('@deepseek-ai/') && !name.startsWith(PREFIX) && name !== HOST_PACKAGE,
+    )
+    .sort()
+}
+
+/**
+ * 从目标线宿主的 `dependencies` 推出伴随包的 dev 目标区间：同名包照抄宿主的区间。
+ *
+ * 为什么必须跟着宿主改：0.4 宿主要求 `@deepseek-ai/cordis ~4.2.2-alpha.3`，0.3.0-rc.5 宿主带
+ * `~4.2.1`。只换 `dsh-*` 会把 0.4 线的伴随包装进 0.3 线的树（反之亦然），宿主包的 peer 与
+ * 实装的伴随包对不上，typecheck / 测试整腿红 —— 那是 swap 自己制造的混装，不是宿主不兼容。
+ * 宿主没列的伴随包保持原样：没有权威值时不猜。
+ * @param manifest - package.json 对象（读它的 devDependencies 名单）。
+ * @param hostDependencies - 目标线宿主清单的 `dependencies`。
+ * @returns `[{ name, range }]`。
+ */
+function companionDevPlan(manifest, hostDependencies) {
+  const plan = []
+  for (const name of companionDevNames(manifest)) {
+    const range = hostDependencies?.[name]
+    if (range === undefined) continue
+    if (typeof range !== 'string' || range.trim() === '') {
+      throw new Error(
+        `${HOST_PACKAGE} 的 dependencies 里 ${name} 的区间不是字符串：${JSON.stringify(range)}`,
+      )
+    }
+    plan.push({ name, range })
+  }
+  return plan
 }
 
 /**
@@ -286,9 +352,10 @@ async function check() {
  * @param hostVersion - 宿主本体在目标线上的版本；用于换 `engines.dsh`。
  * @param dropPrefix - 要显式删掉的族前缀（`--drop`），无则undefined。
  * @param onlyPrefix - 要**只保留**的族前缀（`--only`，测低族时临时收窄），无则 undefined。
+ * @param companions - `[{ name, range }]`，devDependencies 里伴随包要改成的宿主区间；默认不改。
  * @returns 实际改写的处数（0 = 已经是目标线）。
  */
-function applyPlan(manifest, plan, hostVersion, dropPrefix, onlyPrefix) {
+function applyPlan(manifest, plan, hostVersion, dropPrefix, onlyPrefix, companions = []) {
   let touched = 0
 
   /**
@@ -350,6 +417,18 @@ function applyPlan(manifest, plan, hostVersion, dropPrefix, onlyPrefix) {
     manifest.engines.dsh = host.next
     touched += 1
   }
+
+  // 伴随包：peerDependencies 里的并集不动，devDependencies 钉到目标线宿主 dependencies 的区间。
+  // 不跟着宿主换就会混装（0.4 的伴随包 + 0.3 的宿主包）—— 见 companionDevPlan。
+  const dev = manifest.devDependencies ?? {}
+  for (const { name, range } of companions) {
+    if (!(name in dev) || dev[name] === range) continue
+    console.log(
+      `devDependencies: ${name} ${dev[name]} -> ${range}（宿主 ${hostVersion} 的 dependencies）`,
+    )
+    dev[name] = range
+    touched += 1
+  }
   return touched
 }
 
@@ -380,8 +459,10 @@ async function swap(line, dropPrefix, onlyPrefix) {
   if (!hostVersion) {
     throw new Error(`宿主本体 ${HOST_PACKAGE} 在 ${line} 线上没有版本（engines.dsh 无从换起）`)
   }
+  const hostManifest = await packageManifest(HOST_PACKAGE, hostVersion)
+  const companions = companionDevPlan(manifest, hostManifest.dependencies ?? {})
 
-  const touched = applyPlan(manifest, plan, hostVersion, dropPrefix, onlyPrefix)
+  const touched = applyPlan(manifest, plan, hostVersion, dropPrefix, onlyPrefix, companions)
 
   if (touched === 0) {
     console.log(`已经是 ${line} 线的版本，package.json 未改动。`)
@@ -698,6 +779,98 @@ function selftest() {
     passes += 1
   } else {
     console.log('FAIL  --only 前缀无匹配族时没有抛错 —— 守卫没响')
+    failed += 1
+  }
+
+  // 伴随包：dev 按目标线宿主的 dependencies 改写（`~4.2.2-alpha.3` → `~4.2.1`），peer 并集不动，
+  // pi-ai 这类非 `@deepseek-ai/*` 的包不碰。
+  const companionSample = {
+    engines: { dsh: '^0.2.2-rc.3 || ^0.3.0-rc.1 || ^0.4.0-alpha.1', node: '>=20' },
+    peerDependencies: {
+      '@deepseek-ai/cordis': '^4.1.0 || ~4.2.2-alpha.3',
+      '@deepseek-ai/dsh-llm': '^0.2.2-rc.3 || ^0.3.0-rc.1 || ^0.4.0-alpha.1',
+      '@deepseek-ai/schemastery': '^3.19.0 || ~3.20.2-alpha.3',
+    },
+    devDependencies: {
+      '@deepseek-ai/cordis': '~4.2.2-alpha.3',
+      '@deepseek-ai/dsh-llm': '^0.2.2-rc.3 || ^0.3.0-rc.1 || ^0.4.0-alpha.1',
+      '@deepseek-ai/schemastery': '~3.20.2-alpha.3',
+      '@earendil-works/pi-ai': '^1.11.0',
+      'some-other': '^1.0.0',
+    },
+  }
+  const companionPlan = companionDevPlan(companionSample, {
+    '@deepseek-ai/cordis': '~4.2.1',
+    '@deepseek-ai/schemastery': '~3.20.1',
+    '@deepseek-ai/cordis-plugin-loader': '~1.2.1',
+  })
+  const companionTouched = applyPlan(
+    companionSample,
+    [{ name: '@deepseek-ai/dsh-llm', version: '0.3.0-rc.5' }],
+    '0.3.0-rc.5',
+    undefined,
+    '0.3.0',
+    companionPlan,
+  )
+  const companionOk =
+    companionPlan.length === 2 &&
+    companionSample.devDependencies['@deepseek-ai/cordis'] === '~4.2.1' &&
+    companionSample.devDependencies['@deepseek-ai/schemastery'] === '~3.20.1' &&
+    companionSample.devDependencies['@earendil-works/pi-ai'] === '^1.11.0' &&
+    companionSample.peerDependencies['@deepseek-ai/cordis'] === '^4.1.0 || ~4.2.2-alpha.3' &&
+    companionSample.devDependencies['@deepseek-ai/dsh-llm'] === '^0.3.0-rc.5'
+  // 改写 5 处：dsh-llm 的 peer + dev（2）+ engines.dsh（1）+ cordis / schemastery 的 dev（2）。
+  if (!companionOk || companionTouched !== 5) {
+    console.log(
+      `FAIL  伴随包改写不对（touched=${companionTouched}）：${JSON.stringify(companionSample)}`,
+    )
+    failed += 1
+  } else {
+    console.log(
+      'PASS  伴随包 dev 跟宿主走（~4.2.1 / ~3.20.1），peer 并集与 pi-ai 不动（改写 5 处）',
+    )
+    passes += 1
+  }
+
+  // 宿主 dependencies 没有的伴随包不猜（保持原样），且不把 `dsh-*`、宿主本体、非官方包算进来。
+  const companionOnly = {
+    devDependencies: {
+      '@deepseek-ai/cordis': '~4.2.2-alpha.3',
+      '@deepseek-ai/dsh-llm': '^0.4.0-alpha.1',
+      '@deepseek-ai/dsh': '^0.4.0-alpha.1',
+      '@earendil-works/pi-ai': '^1.11.0',
+      plain: '^1.0.0',
+    },
+  }
+  const filtered = companionDevNames(companionOnly)
+  if (filtered.length !== 1 || filtered[0] !== '@deepseek-ai/cordis') {
+    console.log(`FAIL  伴随包名单过滤不对：${JSON.stringify(filtered)}`)
+    failed += 1
+  } else if (companionDevPlan(companionOnly, {}).length !== 0) {
+    console.log('FAIL  宿主 dependencies 没有的伴随包不该进 plan')
+    failed += 1
+  } else {
+    console.log('PASS  只有 @deepseek-ai/* 且非 dsh- 的 dev 包会被宿主 dependencies 覆盖')
+    passes += 1
+  }
+
+  // 反向控制：宿主 dependencies 里伴随包的区间不是非空字符串时必须抛错，不能写坏 manifest。
+  let companionGuardFired = false
+  try {
+    companionDevPlan(
+      { devDependencies: { '@deepseek-ai/cordis': '~4.2.2-alpha.3' } },
+      {
+        '@deepseek-ai/cordis': 123,
+      },
+    )
+  } catch {
+    companionGuardFired = true
+  }
+  if (companionGuardFired) {
+    console.log('PASS  宿主 dependencies 里伴随包区间不是字符串时抛错')
+    passes += 1
+  } else {
+    console.log('FAIL  宿主 dependencies 里伴随包区间非字符串时没有抛错 —— 守卫没响')
     failed += 1
   }
 
