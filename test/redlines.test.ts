@@ -13,6 +13,7 @@
 
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import semver from 'semver'
 import { describe, expect, it } from 'vitest'
 
 import { CONTINUE_PROMPT, createRescueMessage } from '../src/messages.ts'
@@ -81,13 +82,40 @@ describe('依赖分层', () => {
     expect(runtimeDeps.filter((name) => name.startsWith('@deepseek-ai/'))).toEqual([])
   })
 
-  it('每个 @deepseek-ai/* peer 都在 devDependencies 里，且区间逐字相同', () => {
+  it('每个 @deepseek-ai/dsh-* peer 都在 devDependencies 里，且区间逐字相同', () => {
     const peers = pkg.peerDependencies ?? {}
     const devs = pkg.devDependencies ?? {}
-    const hosted = Object.keys(peers).filter((name) => name.startsWith('@deepseek-ai/'))
+    const hosted = Object.keys(peers).filter((name) => name.startsWith('@deepseek-ai/dsh-'))
     // Discovering nothing would make the loop below vacuous — that is a broken guard, not a pass.
     expect(hosted.length).toBeGreaterThan(0)
     for (const name of hosted) expect(devs[name], name).toBe(peers[name])
+  })
+
+  it('非 dsh- 的 @deepseek-ai/* peer 是并集，dev 被并集里的某一族满足', () => {
+    // 有意例外：peer 是跨宿主线的兼容承诺（并集）；dev 是本仓验证的那条线（当前宿主那一族）。
+    // pnpm 对并集总选稳定版，写并集就装不到 0.4 所需的 alpha 线；而伴随包（cordis /
+    // schemastery）的 dev 线由 compat-swap 按目标线宿主的 dependencies 钉住 —— 它可以是
+    // 并集里的任一族（0.3 线 `~4.2.1`、0.4 线 `~4.2.2-alpha.3`），所以这里不再要求字面相等，
+    // 只要求 dev 区间本身落在 peer 并集之内。@deepseek-ai/dsh-* 仍逐字相同（上一条）。
+    const peers = pkg.peerDependencies ?? {}
+    const devs = pkg.devDependencies ?? {}
+    const support = Object.keys(peers).filter(
+      (name) => name.startsWith('@deepseek-ai/') && !name.startsWith('@deepseek-ai/dsh-'),
+    )
+    expect(support.length).toBeGreaterThan(0)
+    for (const name of support) {
+      const peer = peers[name] ?? ''
+      expect(peer, `${name} 的 peer 必须是并集`).toContain('||')
+      const dev = devs[name] ?? ''
+      expect(semver.validRange(dev), `${name} 的 dev 是合法区间`).not.toBeNull()
+      expect(semver.subset(dev, peer), `${name} 的 dev（${dev}）不在 peer（${peer}）之内`).toBe(
+        true,
+      )
+    }
+    // Negative control: 并集里的两族都算数，并集之外（例如越界的 5.x）不接受。
+    expect(semver.subset('~4.2.2-alpha.3', '^4.1.0 || ~4.2.2-alpha.3')).toBe(true)
+    expect(semver.subset('~4.2.1', '^4.1.0 || ~4.2.2-alpha.3')).toBe(true)
+    expect(semver.subset('~5.0.0', '^4.1.0 || ~4.2.2-alpha.3')).toBe(false)
   })
 
   it('模块依赖单向：index → runtime → machine → {detect, policy} → protocol', () => {
@@ -146,8 +174,11 @@ describe('依赖分层', () => {
  * 于是声明面是 `^0.2.2-rc.3 || ^0.3.0-rc.1`。理由没变：收窄是因为「承诺了却跑不了」，
  * 而这一次两族**各自都跑得起来**（源码一行未动，逐符号核过 0.3.0-rc.1），所以两族是诚实的。
  * 增删一族仍然要同批改三处：`engines.dsh`、`compat.yml` 矩阵、`TRACKED_LINES`。
+ *
+ * **2026-12-23 加入 0.4.0-alpha.1**：0.4 对本仓不构成代码破坏（源码一行未改，接口逐符号复核），
+ * 所以保留旧两族并加 0.4 族 —— 声明面是三族并集，dev 树由本文件的兼容红线约束。
  */
-const PROMISED_FAMILIES = ['0.2.2', '0.3.0'] as const
+const PROMISED_FAMILIES = ['0.2.2', '0.3.0', '0.4.0'] as const
 
 describe('声明面自洽', () => {
   const engine = pkg.engines?.['dsh'] ?? ''

@@ -65,12 +65,11 @@ const RECOVERY = {
 }
 
 /**
- * 允许点名的线：承诺线四条候选 —— 三条 dist-tag 与声明面承诺的版本前缀。
- *
- * 与 `check-declaration.mjs` 的 `TRACKED_LINES` 同一组值，但这里要的是**能写进 issue 的名字**，
- * 所以把 dist-tag 与版本前缀并列：巡检矩阵里两条腿用版本前缀定位族。
+ * 允许点名的线：三条 dist-tag 与声明面承诺的版本前缀 —— 覆盖 `compat.yml` 矩阵里当前与将来
+ * 可能阻断的每条腿（阻断腿失败时才会调用本脚本）。与 `TRACKED_LINES` 同源：那边新增一个
+ * 阻断族，这里要同步加名字，否则 `--line` 会被当成未知 dist-tag。
  */
-const LINES = ['next', '0.2.0-rc', '0.1.7-rc', 'alpha', 'latest']
+const LINES = ['next', 'alpha', 'latest', '0.2.2-rc', '0.3.0-rc']
 const CHECKS = Object.keys(CRITERION)
 const USAGE = `usage:
   node scripts/report-compat-failure.mjs --check <${CHECKS.join('|')}> --step <step name> [--line <${LINES.join('|')}>] [--detail <text>] [--dry-run]
