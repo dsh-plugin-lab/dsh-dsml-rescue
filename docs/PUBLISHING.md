@@ -89,18 +89,20 @@ per-push would spend minutes to learn nothing on most days.
 |---|---|---|
 | `declaration` | `pnpm run check:declaration` — installs nothing | every declared line |
 | `swap (next)` | swap onto `next`, typecheck, full suite, verify | yes — red means fix it |
+| `swap (alpha)` | same, narrowed to the 0.4 family (currently npm `alpha`) | no — recorded |
 | `swap (0.2.2-rc)` | same, narrowed to that family | no — recorded |
 
 Two properties are deliberate. **`next` is the commitment line** — it is the RC line where the host
-actually runs and where every declared floor sits, so it blocks. The older family is promised by
-`engines.dsh` for the users already installed on npm `latest`, and it must be exercised, but it does
-not block: two blocking legs would open two red jobs for one upstream move and dilute what red means.
-And **recorded is not unnoticed**: any failure opens or updates one issue with a fixed title, through
-[scripts/report-compat-failure.mjs](../scripts/report-compat-failure.mjs), and a repeat of the same
+actually runs and where every declared floor sits, so it blocks. The other families are promised by
+`engines.dsh` and must be exercised, but they do not block: several blocking legs would open several
+red jobs for one upstream move and dilute what red means. The workflow matrix in
+[compat.yml](../.github/workflows/compat.yml) is the authoritative list of those legs — the table
+above mirrors it. And **recorded is not unnoticed**: any failure opens or updates one issue with a
+fixed title, through [scripts/report-compat-failure.mjs](../scripts/report-compat-failure.mjs), and a repeat of the same
 failure adds no comment — so a weekly red cannot quietly rot. A scheduled run's failure mail goes only
 to whoever last touched the cron entry, which is why the issue is the notification.
 
-The `next` leg is narrowed with `--only` on purpose. Under a union range the installer prefers
+Every swap leg is narrowed with `--only` on purpose. Under a union range the installer prefers
 whatever `latest` points at when that satisfies the range, so an unnarrowed swap can produce a mixed
 tree whose `verify` failure is an artefact of the narrowing, not an incompatible host.
 

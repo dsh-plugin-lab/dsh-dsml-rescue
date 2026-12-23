@@ -26,8 +26,8 @@ import { join } from 'node:path'
 
 /**
  * 只换这一撮。
- * `@deepseek-ai/cordis` 与 `@deepseek-ai/schemastery` 不带 `dsh-` 前缀，
- * 天然落在替换面之外 —— 它们的 next 线比 latest 还旧，换过去等于降级。
+ * `@deepseek-ai/cordis` 与 `@deepseek-ai/schemastery` 不带 `dsh-` 前缀，天然落在替换面之外：
+ * 巡检不换它们（本仓 dev 已单独钉到最新族，peer 是跨宿主线并集）。
  */
 const PREFIX = '@deepseek-ai/dsh-'
 
@@ -55,6 +55,7 @@ const MANIFEST_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies']
  * 运算符与上界原样保留（见 {@link swapRange}）：形状由维护者定，脚本只换版本号。
  * 认不出来的形状宁可报错停下 —— 空格分隔的多段、`*`、`1.x`、`workspace:^`
  * 换成「一个版本号」都会丢信息，而「每周巡检悄悄改坏声明面」比「巡检红一次」贵得多。
+ * 多段用 `||` 连接（每段各自符合本形状）；`--only` 测单族时收窄为一段。
  */
 const RANGE_SHAPE =
   /^(>=|<=|>|<|=|\^|~)?\s*(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)(?:\s+(<)(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?))?$/
@@ -530,6 +531,8 @@ function selftest() {
     ['>=0.1.7-alpha.1', '0.1.8-alpha.1', '>=0.1.8-alpha.1'],
     ['^0.1.6-alpha.2', '0.1.7-alpha.1', '^0.1.7-alpha.1'],
     ['~1.2.3', '1.2.4', '~1.2.4'],
+    // 新族的真实形状：旧族 caret + 新族 tilde 的并集（非 dsh- 的 peer 声明）。
+    ['^4.1.0 || ~4.2.2-alpha.3', '4.2.2-alpha.4', '^4.1.0 || ~4.2.2-alpha.4'],
     ['1.2.3', '2.0.0', '2.0.0'],
     ['=1.2.3', '1.2.4', '=1.2.4'],
     ['<2.0.0', '1.9.9', '<1.9.9'],

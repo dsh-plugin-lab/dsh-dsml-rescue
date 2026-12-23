@@ -81,13 +81,39 @@ describe('依赖分层', () => {
     expect(runtimeDeps.filter((name) => name.startsWith('@deepseek-ai/'))).toEqual([])
   })
 
-  it('每个 @deepseek-ai/* peer 都在 devDependencies 里，且区间逐字相同', () => {
+  it('每个 @deepseek-ai/dsh-* peer 都在 devDependencies 里，且区间逐字相同', () => {
     const peers = pkg.peerDependencies ?? {}
     const devs = pkg.devDependencies ?? {}
-    const hosted = Object.keys(peers).filter((name) => name.startsWith('@deepseek-ai/'))
+    const hosted = Object.keys(peers).filter((name) => name.startsWith('@deepseek-ai/dsh-'))
     // Discovering nothing would make the loop below vacuous — that is a broken guard, not a pass.
     expect(hosted.length).toBeGreaterThan(0)
     for (const name of hosted) expect(devs[name], name).toBe(peers[name])
+  })
+
+  it('非 dsh- 的 @deepseek-ai/* peer 是并集，dev 逐字等于并集最后那一族', () => {
+    // 有意例外：peer 是跨宿主线的兼容承诺（并集）；dev 是本仓验证的那条线（最新族）。
+    // pnpm 对并集总选稳定版，写并集就装不到 0.4 所需的 alpha 线。
+    // 所以 @deepseek-ai/dsh-* 仍 peer == dev 逐字相同，cordis / schemastery 只要求 dev 钉到并集的最后一族。
+    const peers = pkg.peerDependencies ?? {}
+    const devs = pkg.devDependencies ?? {}
+    const lastFamily = (range: string): string | undefined =>
+      range
+        .split('||')
+        .map((branch) => branch.trim())
+        .at(-1)
+    const support = Object.keys(peers).filter(
+      (name) => name.startsWith('@deepseek-ai/') && !name.startsWith('@deepseek-ai/dsh-'),
+    )
+    expect(support.length).toBeGreaterThan(0)
+    for (const name of support) {
+      const peer = peers[name] ?? ''
+      expect(peer, `${name} 的 peer 必须是并集`).toContain('||')
+      expect(devs[name], name).toBe(lastFamily(peer))
+    }
+    // Negative control: dev 写并集（pnpm 会解析到稳定版）或停在旧族，都不是这条规则认的形状。
+    expect(lastFamily('^4.1.0 || ~4.2.2-alpha.3')).toBe('~4.2.2-alpha.3')
+    expect(lastFamily('^4.1.0 || ~4.2.2-alpha.3')).not.toBe('^4.1.0')
+    expect(lastFamily('^4.1.0 || ~4.2.2-alpha.3')).not.toContain('||')
   })
 
   it('模块依赖单向：index → runtime → machine → {detect, policy} → protocol', () => {
@@ -146,8 +172,11 @@ describe('依赖分层', () => {
  * 于是声明面是 `^0.2.2-rc.3 || ^0.3.0-rc.1`。理由没变：收窄是因为「承诺了却跑不了」，
  * 而这一次两族**各自都跑得起来**（源码一行未动，逐符号核过 0.3.0-rc.1），所以两族是诚实的。
  * 增删一族仍然要同批改三处：`engines.dsh`、`compat.yml` 矩阵、`TRACKED_LINES`。
+ *
+ * **2026-12-23 加入 0.4.0-alpha.1**：0.4 对本仓不构成代码破坏（源码一行未改，接口逐符号复核），
+ * 所以保留旧两族并加 0.4 族 —— 声明面是三族并集，dev 树由本文件的兼容红线约束。
  */
-const PROMISED_FAMILIES = ['0.2.2', '0.3.0'] as const
+const PROMISED_FAMILIES = ['0.2.2', '0.3.0', '0.4.0'] as const
 
 describe('声明面自洽', () => {
   const engine = pkg.engines?.['dsh'] ?? ''

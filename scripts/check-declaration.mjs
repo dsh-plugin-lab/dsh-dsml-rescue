@@ -29,36 +29,24 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /**
- * 我们告诉用户去装的那条 dist-tag 线。README 的「版本兼容」章节与它对齐。
- * 这是一条**线名**不是版本号 —— 会漂的是版本，现查即可，所以不写在这里。
- *
- * **2026-10-01 从 `alpha` 换到 `next`**：`next` 就是 RC 线（npm 上**没有 `rc` 这个 tag**，
- * RC 版本全挂在 `next` 上）。换线的连带面见 `.agents/notes/2026-10-01-track-rc-line.md`。
+ * 默认只判这一条 dist-tag 线（`--line` 省略时判下面全部 `TRACKED_LINES`）。
+ * 这是一条**线名**不是版本号 —— 会漂的是版本，现查即可。2026-10-01 从 `alpha` 换到 `next`。
  */
 export const TRACKED_LINE = 'next'
 
 /**
  * 巡检要判的**全部目标线**：声明面承诺了哪几族，这里就得判哪几族。
  *
- * 为什么不是只判一条：只判其中一条等于「声明了却没验」—— 别的族烂掉也没有任何判据会红，
- * 那正是 2026-10-19 修掉的「假绿」同类问题。
- *
- * **2026-11-13 收成单族**：宿主 0.2.2 rc 线删了本插件依赖的符号，声明面随之从四族并集
- * 收窄到只承诺 `next` 指向的那一族。这里跟着收窄 —— 改族要同批改三处：
+ * 承诺了几族就判几族：只判一条等于留下「声明了却没验」的假绿。改族要同批改三处：
  * `package.json` 的 `engines.dsh`、本文件的 `TRACKED_LINES`、`.github/workflows/compat.yml`
- * 的矩阵。收窄之后 `next` 是唯一一族，再给它另起一条前缀定位就是同一个族的两个副本。
- *
- * **2026-12-13 回到两族**：宿主抬到 `0.3.0-rc.1`，声明面成了并集
- * `^0.2.2-rc.3 || ^0.3.0-rc.1` —— 老族留给 npm `latest` 上那批用户，新族是宿主现在跑的线。
- * 承诺了两族就判两族：只判 `next` 等于「声明了 0.2.2 却没验」，那正是 2026-10-19 修掉的
- * 「假绿」同类问题。老族没有 dist-tag 指着它（`latest` 停在 0.2.2-rc.5 只说明它更旧，
- * 并不让它成为那一族的指针），所以老族用**版本前缀**定位，取该前缀下最高的已发布版本。
- * 改族仍然要同批改那三处。
+ * 的矩阵。没有 dist-tag 指着的族用**版本前缀**定位，取该前缀下最高的已发布版本
+ * （历史：2026-11-13 收成单族 → 2026-12-13 两族 → 2026-12-23 三族；当前挂在 `alpha` 的是 0.4 族）。
  *
  * @type {{ line: string, kind: 'tag' | 'prefix' }[]}
  */
 export const TRACKED_LINES = [
   { line: 'next', kind: 'tag' },
+  { line: 'alpha', kind: 'tag' },
   { line: '0.2.2-rc', kind: 'prefix' },
 ]
 
@@ -255,7 +243,7 @@ async function check(only) {
   const primary = targets[0].line
   if (hostTags.latest !== undefined && hostTags.latest !== hostTags[primary]) {
     console.log(
-      `[NOTE] ${HOST_PACKAGE} latest=${hostTags.latest} differs from next=${hostTags.next}; the judgement is on the declared lines.`,
+      `[NOTE] ${HOST_PACKAGE} latest=${hostTags.latest} differs from ${primary}=${hostTags[primary]}; the judgement is on the declared lines.`,
     )
   }
 

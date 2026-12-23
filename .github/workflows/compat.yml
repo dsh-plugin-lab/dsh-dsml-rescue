@@ -12,9 +12,11 @@
 #
 # Which line is mandatory: `next` is the commitment line — the RC line, where the host actually runs
 # and where engines.dsh and every peer floor sit. It goes red when it is red. The other declared
-# family is recorded but not blocking: it is part of the promise and must be visible, but two
-# blocking legs would open two red jobs for one upstream move and dilute "red means broken".
+# families are recorded but not blocking: they are part of the promise and must be visible, but
+# several blocking legs would open several red jobs for one upstream move and dilute "red means broken".
 # Every family the declaration promises is exercised here; none is promised and left unverified.
+# The matrix below is the list of families; adding or removing a promised family updates it together
+# with engines.dsh in package.json and TRACKED_LINES in scripts/check-declaration.mjs.
 #
 # "Recorded" is not "unnoticed": any failure opens or updates one tracking issue with a fixed title
 # (scripts/report-compat-failure.mjs; a repeat of the same failure adds nothing). That is how
@@ -78,12 +80,18 @@ jobs:
           # the floor: `--only` picks a family out of the declaration, and under a union the family
           # the floor sits in is no longer the one `next` points at.
           #
-          # 2026-12-13: the declaration is a two-family union again (`^0.2.2-rc.3 || ^0.3.0-rc.1`),
-          # so the older family has its leg back below — recorded, not blocking. Adding a family
-          # back means adding a leg here in the same change.
+          # 2026-12-13: the older 0.2.2 family got its leg back (recorded, not blocking).
+          # 2026-12-23: a third family joined the union (0.4; `alpha` is its dist-tag), recorded below.
+          # Adding a family means adding a leg here in the same change.
           - line: next
             only: '--only 0.3.0'
             blocking: true
+          # The 0.4 family: currently on the `alpha` dist-tag. Recorded, not blocking, like the older
+          # family — this repository has never shipped a 0.4 release yet, so it is a promise being
+          # measured, not the line users install.
+          - line: alpha
+            only: '--only 0.4.0'
+            blocking: false
           # The older family, kept for the users already on npm `latest` (0.2.2-rc.5). It has no
           # dist-tag of its own, so it is addressed by version prefix.
           - line: 0.2.2-rc
